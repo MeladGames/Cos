@@ -1,0 +1,376 @@
+// This is your Prisma schema file for FUT Game
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Authentication & User Management
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  password      String
+  emailVerified DateTime?
+  image         String?
+  coins         Int       @default(1000)
+  premiumCoins  Int       @default(0)
+  level         Int       @default(1)
+  experience    Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts      Account[]
+  sessions      Session[]
+  cards         UserCard[]
+  squads        Squad[]
+  matches       Match[]     @relation("UserMatches")
+  matchesAsHome Match[]     @relation("HomeUser")
+  matchesAsAway Match[]     @relation("AwayUser")
+  listings      Listing[]
+  bids          Bid[]
+  transactions  Transaction[]
+  packs         PackOpening[]
+  season        UserSeason?
+
+  @@index([email])
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// Player Card System
+model PlayerCard {
+  id          String   @id @default(cuid())
+  name        String
+  position    String   // GK, DEF, MID, ATT
+  nationality String
+  league      String
+  club        String
+  rating      Int      // Overall rating (0-100)
+  pace        Int
+  shooting    Int
+  passing     Int
+  dribbling   Int
+  defending   Int
+  physical    Int
+  rarity      Rarity   @default(COMMON)
+  imageUrl    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  userCards UserCard[]
+  listings  Listing[]
+
+  @@index([rarity])
+  @@index([position])
+  @@index([rating])
+}
+
+enum Rarity {
+  COMMON
+  RARE
+  SPECIAL
+  INFORM
+  ICON
+  HERO
+}
+
+// User's owned cards
+model UserCard {
+  id           String      @id @default(cuid())
+  userId       String
+  playerCardId String
+  acquired     DateTime    @default(now())
+  isListed     Boolean     @default(false)
+  
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  playerCard   PlayerCard  @relation(fields: [playerCardId], references: [id])
+  squadSlots   SquadSlot[]
+
+  @@index([userId])
+  @@index([playerCardId])
+}
+
+// Squad Building
+model Squad {
+  id          String      @id @default(cuid())
+  userId      String
+  name        String
+  formation   String      // e.g., "4-3-3", "4-4-2"
+  isActive    Boolean     @default(false)
+  chemistry   Int         @default(0)
+  rating      Int         @default(0)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  slots       SquadSlot[]
+  homeMatches Match[]     @relation("HomeSquad")
+  awayMatches Match[]     @relation("AwaySquad")
+
+  @@index([userId])
+}
+
+model SquadSlot {
+  id         String    @id @default(cuid())
+  squadId    String
+  userCardId String?
+  position   String    // GK, LB, CB, RB, CDM, CM, CAM, LW, RW, ST
+  slotNumber Int       // 1-11
+
+  squad      Squad     @relation(fields: [squadId], references: [id], onDelete: Cascade)
+  userCard   UserCard? @relation(fields: [userCardId], references: [id])
+
+  @@unique([squadId, slotNumber])
+  @@index([squadId])
+}
+
+// Marketplace & Trading
+model Listing {
+  id           String      @id @default(cuid())
+  sellerId     String
+  playerCardId String
+  buyNowPrice  Int?
+  startPrice   Int
+  currentPrice Int
+  endTime      DateTime
+  status       ListingStatus @default(ACTIVE)
+  createdAt    DateTime    @default(now())
+
+  seller       User        @relation(fields: [sellerId], references: [id])
+  playerCard   PlayerCard  @relation(fields: [playerCardId], references: [id])
+  bids         Bid[]
+  transaction  Transaction?
+
+  @@index([sellerId])
+  @@index([playerCardId])
+  @@index([status])
+  @@index([endTime])
+}
+
+enum ListingStatus {
+  ACTIVE
+  SOLD
+  EXPIRED
+  CANCELLED
+}
+
+model Bid {
+  id        String   @id @default(cuid())
+  listingId String
+  bidderId  String
+  amount    Int
+  createdAt DateTime @default(now())
+
+  listing   Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  bidder    User     @relation(fields: [bidderId], references: [id])
+
+  @@index([listingId])
+  @@index([bidderId])
+}
+
+model Transaction {
+  id          String          @id @default(cuid())
+  userId      String
+  type        TransactionType
+  amount      Int
+  currency    Currency        @default(COINS)
+  listingId   String?         @unique
+  description String?
+  createdAt   DateTime        @default(now())
+
+  user        User            @relation(fields: [userId], references: [id])
+  listing     Listing?        @relation(fields: [listingId], references: [id])
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+enum TransactionType {
+  CARD_PURCHASE
+  CARD_SALE
+  PACK_PURCHASE
+  MATCH_REWARD
+  SEASON_REWARD
+  PREMIUM_PURCHASE
+}
+
+enum Currency {
+  COINS
+  PREMIUM
+}
+
+// Card Packs
+model Pack {
+  id          String        @id @default(cuid())
+  name        String
+  description String
+  price       Int
+  currency    Currency      @default(COINS)
+  cardCount   Int           @default(5)
+  rareCount   Int           @default(1)
+  imageUrl    String?
+  createdAt   DateTime      @default(now())
+
+  openings    PackOpening[]
+
+  @@index([currency])
+}
+
+model PackOpening {
+  id        String   @id @default(cuid())
+  userId    String
+  packId    String
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id])
+  pack      Pack     @relation(fields: [packId], references: [id])
+
+  @@index([userId])
+}
+
+// Match System
+model Match {
+  id            String      @id @default(cuid())
+  homeUserId    String
+  awayUserId    String
+  homeSquadId   String
+  awaySquadId   String
+  homeScore     Int         @default(0)
+  awayScore     Int         @default(0)
+  status        MatchStatus @default(PENDING)
+  winnerId      String?
+  rewardCoins   Int         @default(0)
+  createdAt     DateTime    @default(now())
+  completedAt   DateTime?
+
+  homeUser      User        @relation("HomeUser", fields: [homeUserId], references: [id])
+  awayUser      User        @relation("AwayUser", fields: [awayUserId], references: [id])
+  homeSquad     Squad       @relation("HomeSquad", fields: [homeSquadId], references: [id])
+  awaySquad     Squad       @relation("AwaySquad", fields: [awaySquadId], references: [id])
+  winner        User?       @relation("UserMatches", fields: [winnerId], references: [id])
+  events        MatchEvent[]
+
+  @@index([homeUserId])
+  @@index([awayUserId])
+  @@index([status])
+}
+
+enum MatchStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model MatchEvent {
+  id        String   @id @default(cuid())
+  matchId   String
+  minute    Int
+  type      String   // GOAL, ASSIST, YELLOW_CARD, RED_CARD, etc.
+  playerId  String?
+  teamSide  String   // HOME or AWAY
+  createdAt DateTime @default(now())
+
+  match     Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@index([matchId])
+}
+
+// Seasons & Progression
+model Season {
+  id          String       @id @default(cuid())
+  name        String
+  number      Int          @unique
+  startDate   DateTime
+  endDate     DateTime
+  isActive    Boolean      @default(true)
+  createdAt   DateTime     @default(now())
+
+  userSeasons UserSeason[]
+
+  @@index([isActive])
+}
+
+model UserSeason {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  seasonId        String
+  tier            Int      @default(1)
+  wins            Int      @default(0)
+  losses          Int      @default(0)
+  draws           Int      @default(0)
+  points          Int      @default(0)
+  rewardsClaimed  Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user            User     @relation(fields: [userId], references: [id])
+  season          Season   @relation(fields: [seasonId], references: [id])
+
+  @@index([userId])
+  @@index([seasonId])
+  @@index([tier])
+}
+
+// Payment System
+model Payment {
+  id              String        @id @default(cuid())
+  userId          String
+  stripePaymentId String        @unique
+  amount          Int           // in cents
+  currency        String        @default("usd")
+  premiumCoins    Int
+  status          PaymentStatus @default(PENDING)
+  createdAt       DateTime      @default(now())
+  completedAt     DateTime?
+
+  @@index([userId])
+  @@index([status])
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
